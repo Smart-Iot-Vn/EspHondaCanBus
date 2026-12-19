@@ -5,15 +5,30 @@
 #pragma pack(push, 1)
 
 static constexpr uint8_t CAN_PACKET_MAGIC = 0xC5;
+static constexpr uint8_t CAN_SECURE_MAGIC = 0xC6;
+static constexpr uint8_t CAN_SECURE_VERSION = 1;
 static constexpr uint8_t CAN_ESPNOW_DEFAULT_CHANNEL = 2;
 static constexpr uint8_t CAN_MAX_DLC = 8;
+static constexpr size_t  CAN_KEY_LEN = 16;
+static constexpr size_t  CAN_MAC_LEN = 6;
+static constexpr size_t  CAN_HMAC_TAG_LEN = 8;
 
 // Định danh loại gói tin trao đổi qua mạng không dây (ESP-NOW)
 enum class CanPacketType : uint8_t {
     HEARTBEAT_STATUS = 0x01,  // Nhịp tim & trạng thái TWAI/CAN Bus của Reader
     RAW_CAN_FRAME    = 0x02,  // Khung tin CAN thô nhận được từ Bus
+    TELEMETRY_FAST   = 0x03,  // Bản tin tổng hợp 1 gói (chống rớt khung ISO-TP đa khung)
     SEND_RAW_CAN     = 0x10,  // Lệnh từ Dashboard yêu cầu Reader phát khung CAN ra Bus
     CMD_ACK          = 0x11   // Phản hồi kết quả phát khung CAN từ Reader
+};
+
+// Vai trò của từng Node trong hệ thống
+enum class CanNodeRole : uint8_t {
+    UNKNOWN       = 0,
+    CAN_READER    = 1,
+    CAN_SIMULATOR = 2,
+    DISPLAY_OLED  = 3,
+    DISPLAY_S3    = 4
 };
 
 // Trạng thái hoạt động của bộ điều khiển CAN (TWAI)
@@ -55,6 +70,18 @@ struct CanPacket {
     uint8_t  data[8];        // Payload RAW của CAN frame
     uint32_t seq;            // Số thứ tự gói tin (hoặc thống kê khi HEARTBEAT_STATUS)
     uint32_t timestampMs;    // Timestamp (millis) tại thời điểm Reader xử lý
+};
+
+// Khung bao bọc có xác thực HMAC-SHA256 & chống Replay Attack trên ESP-NOW (45 bytes)
+struct SecureCanEnvelope {
+    uint8_t   magic;                    // Luôn là 0xC6 (CAN_SECURE_MAGIC)
+    uint8_t   version;                  // Phiên bản giao thức (CAN_SECURE_VERSION)
+    uint8_t   senderRole;               // CanNodeRole của bên gửi
+    uint8_t   flags;                    // Dự phòng (0)
+    uint32_t  sessionEpoch;             // Tăng 1 lần mỗi lần boot/tái khởi tạo phiên
+    uint32_t  wireSeq;                  // Số thứ tự tăng đơn điệu trong phiên
+    CanPacket payload;                  // Dữ liệu CanPacket gốc (25 bytes)
+    uint8_t   authTag[CAN_HMAC_TAG_LEN];// 8 bytes đầu của HMAC-SHA256
 };
 
 // Khung tin CAN chuẩn dùng nội bộ trên MCU
